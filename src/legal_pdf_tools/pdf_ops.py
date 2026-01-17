@@ -41,22 +41,42 @@ def split_pdf(path: str, page_ranges: list[dict], output_dir: str) -> list[str]:
 
     Returns:
         List of paths to created PDF files
+
+    Raises:
+        ValueError: If page range is invalid (start < 1, end < start, etc.)
     """
     reader = PdfReader(path)
+    total_pages = len(reader.pages)
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
     created_files = []
 
     for range_spec in page_ranges:
-        start = range_spec["start"] - 1  # Convert to 0-indexed
-        end = range_spec["end"]  # Keep as-is for slice (exclusive end)
+        start = range_spec["start"]
+        end = range_spec["end"]
         filename = range_spec["filename"]
 
+        # Validate range
+        if start < 1:
+            raise ValueError(f"Invalid start page {start}: must be >= 1")
+        if end < start:
+            raise ValueError(f"Invalid range: end ({end}) < start ({start})")
+        if start > total_pages:
+            raise ValueError(
+                f"Start page {start} exceeds document length ({total_pages} pages)"
+            )
+
+        # Clamp end to document length (allow specifying end beyond doc length)
+        end = min(end, total_pages)
+
+        # Convert to 0-indexed
+        start_idx = start - 1
+        end_idx = end  # exclusive for range()
+
         writer = PdfWriter()
-        for page_num in range(start, end):
-            if page_num < len(reader.pages):
-                writer.add_page(reader.pages[page_num])
+        for page_num in range(start_idx, end_idx):
+            writer.add_page(reader.pages[page_num])
 
         file_path = output_path / filename
         with open(file_path, "wb") as f:

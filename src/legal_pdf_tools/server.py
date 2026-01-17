@@ -2,7 +2,7 @@
 
 from fastmcp import FastMCP
 
-from legal_pdf_tools import pdf_ops, watermark, validation, conversion
+from legal_pdf_tools import pdf_ops, watermark, validation, conversion, whitespace
 
 mcp = FastMCP("Legal PDF Tools")
 
@@ -203,7 +203,7 @@ def check_links(path: str) -> dict:
 
 
 @mcp.tool()
-def check_whitespace(
+def check_margin_whitespace(
     path: str,
     margin_inches: float = 1.0
 ) -> dict:
@@ -219,7 +219,52 @@ def check_whitespace(
     Returns:
         Dict with margin check results per page and has_issues flag
     """
-    return validation.check_whitespace(path, margin_inches)
+    return whitespace.check_margin_whitespace(path, margin_inches)
+
+
+@mcp.tool()
+def check_page_number_whitespace(
+    path: str,
+    pages: list[int] | None = None
+) -> dict:
+    """Check if standard page number positions are clear.
+
+    Checks 6 positions (3 top, 3 bottom) on each page to determine if
+    there's room for page numbers. Positions are within printable bounds
+    of Letter/A4 paper, slightly inside the typical margin area.
+
+    Args:
+        path: Path to the PDF file
+        pages: List of 1-indexed page numbers to check. If not provided, checks all.
+
+    Returns:
+        Dict with per-page results and overall clear_percentage
+    """
+    return whitespace.check_page_number_whitespace(path, pages)
+
+
+@mcp.tool()
+def find_whitespace(
+    path: str,
+    min_size_inches: float = 1.0,
+    page: int | None = None,
+    prefer: str = "bottom-right"
+) -> dict:
+    """Find a clear square region in a PDF suitable for stamps or signatures.
+
+    Scans pages to find whitespace regions of at least the specified size.
+
+    Args:
+        path: Path to the PDF file
+        min_size_inches: Minimum size of the square region in inches
+        page: 1-indexed page number to search. If not provided, searches all pages.
+        prefer: Preferred location - one of 'bottom-right', 'bottom-left',
+               'top-right', 'top-left', 'bottom', 'top', 'any'
+
+    Returns:
+        Dict with found whitespace regions and their coordinates (in inches)
+    """
+    return whitespace.find_whitespace(path, min_size_inches, page, prefer=prefer)
 
 
 @mcp.tool()

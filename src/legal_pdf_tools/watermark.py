@@ -24,9 +24,18 @@ def add_watermark(
 
     Returns:
         Path to the created PDF with watermark/stamp applied
+
+    Raises:
+        ValueError: If source or watermark PDF is empty
     """
     reader = PdfReader(path)
+    if len(reader.pages) == 0:
+        raise ValueError(f"Source PDF is empty: {path}")
+
     watermark_reader = PdfReader(watermark_pdf)
+    if len(watermark_reader.pages) == 0:
+        raise ValueError(f"Watermark PDF is empty: {watermark_pdf}")
+
     watermark_page = watermark_reader.pages[0]
 
     writer = PdfWriter()
@@ -49,20 +58,22 @@ def add_watermark(
     return str(output_path.resolve())
 
 
-def create_page_number_overlay(
-    page_count: int,
+def create_single_page_number_overlay(
     page_size: tuple[float, float],
+    page_number: int,
+    total_pages: int,
     format_str: str = "Page {n} of {total}",
     position: str = "bottom-center",
     font_name: str = "Helvetica",
     font_size: int = 10,
     margin: float = 0.5
 ) -> bytes:
-    """Create a PDF with page numbers for overlay.
+    """Create a single-page PDF with a page number for overlay.
 
     Args:
-        page_count: Number of pages to generate
         page_size: Page dimensions (width, height) in points
+        page_number: The page number to display
+        total_pages: Total number of pages (for {total} in format string)
         format_str: Format string with {n} for page number and {total} for total
         position: One of 'bottom-left', 'bottom-center', 'bottom-right',
                  'top-left', 'top-center', 'top-right'
@@ -71,35 +82,32 @@ def create_page_number_overlay(
         margin: Margin from edge in inches
 
     Returns:
-        PDF bytes containing page number overlay
+        PDF bytes containing single page number overlay
     """
     buffer = io.BytesIO()
-    c = canvas.Canvas(buffer, pagesize=page_size)
     width, height = page_size
+    c = canvas.Canvas(buffer, pagesize=page_size)
     margin_pts = margin * inch
 
-    for page_num in range(1, page_count + 1):
-        text = format_str.format(n=page_num, total=page_count)
+    text = format_str.format(n=page_number, total=total_pages)
 
-        c.setFont(font_name, font_size)
-        text_width = c.stringWidth(text, font_name, font_size)
+    c.setFont(font_name, font_size)
+    text_width = c.stringWidth(text, font_name, font_size)
 
-        # Calculate position
-        if "left" in position:
-            x = margin_pts
-        elif "right" in position:
-            x = width - margin_pts - text_width
-        else:  # center
-            x = (width - text_width) / 2
+    # Calculate position
+    if "left" in position:
+        x = margin_pts
+    elif "right" in position:
+        x = width - margin_pts - text_width
+    else:  # center
+        x = (width - text_width) / 2
 
-        if "top" in position:
-            y = height - margin_pts - font_size
-        else:  # bottom
-            y = margin_pts
+    if "top" in position:
+        y = height - margin_pts - font_size
+    else:  # bottom
+        y = margin_pts
 
-        c.drawString(x, y, text)
-        c.showPage()
-
+    c.drawString(x, y, text)
     c.save()
     buffer.seek(0)
     return buffer.read()
@@ -132,35 +140,47 @@ def add_page_numbers(
 
     Returns:
         Path to the created PDF with page numbers
+
+    Raises:
+        ValueError: If source PDF is empty
     """
     reader = PdfReader(path)
     page_count = len(reader.pages)
+
+    if page_count == 0:
+        raise ValueError(f"Source PDF is empty: {path}")
+
     skip_set = set(skip_pages or [])
 
-    # Get the page size from the first page
-    first_page = reader.pages[0]
-    media_box = first_page.mediabox
-    page_size = (float(media_box.width), float(media_box.height))
+    # Calculate total for format string (accounts for start_page offset)
+    total_display = page_count + start_page - 1
 
-    # Create overlay PDF
-    overlay_bytes = create_page_number_overlay(
-        page_count=page_count,
-        page_size=page_size,
-        format_str=format_str,
-        position=position,
-        font_name=font_name,
-        font_size=font_size,
-        margin=margin
-    )
-
-    overlay_reader = PdfReader(io.BytesIO(overlay_bytes))
     writer = PdfWriter()
 
     for i, page in enumerate(reader.pages):
-        page_num = i + 1
-        if page_num not in skip_set:
-            # Merge the page number overlay on top
-            page.merge_page(overlay_reader.pages[i], over=True)
+        pdf_page_num = i + 1  # 1-indexed position in the PDF
+        display_page_num = i + start_page  # The number to display
+
+        if pdf_page_num not in skip_set:
+            # Get this page's size for proper overlay positioning
+            media_box = page.mediabox
+            page_size = (float(media_box.width), float(media_box.height))
+
+            # Create overlay for this specific page
+            overlay_bytes = create_single_page_number_overlay(
+                page_size=page_size,
+                page_number=display_page_num,
+                total_pages=total_display,
+                format_str=format_str,
+                position=position,
+                font_name=font_name,
+                font_size=font_size,
+                margin=margin
+            )
+
+            overlay_reader = PdfReader(io.BytesIO(overlay_bytes))
+            page.merge_page(overlay_reader.pages[0], over=True)
+
         writer.add_page(page)
 
     output_path = Path(output)

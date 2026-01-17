@@ -27,8 +27,8 @@ def convert_word_to_pdf(docx_path: str, output: str | None = None) -> str:
     if not source.exists():
         raise FileNotFoundError(f"Source file not found: {docx_path}")
 
-    if not source.suffix.lower() in ('.docx', '.doc'):
-        raise ValueError(f"Expected Word document, got: {source.suffix}")
+    if source.suffix.lower() != '.docx':
+        raise ValueError(f"Expected .docx file, got: {source.suffix}")
 
     if output:
         output_path = Path(output)
