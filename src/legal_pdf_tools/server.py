@@ -246,17 +246,20 @@ def check_page_number_whitespace(
 @mcp.tool()
 def find_whitespace(
     path: str,
-    min_size_inches: float = 1.0,
+    min_width_inches: float = 1.0,
+    min_height_inches: float | None = None,
     page: int | None = None,
     prefer: str = "bottom-right"
 ) -> dict:
-    """Find a clear square region in a PDF suitable for stamps or signatures.
+    """Find a clear rectangular region in a PDF suitable for stamps or signatures.
 
     Scans pages to find whitespace regions of at least the specified size.
 
     Args:
         path: Path to the PDF file
-        min_size_inches: Minimum size of the square region in inches
+        min_width_inches: Minimum width of the region in inches
+        min_height_inches: Minimum height of the region in inches.
+                          If not provided, uses min_width_inches (square region).
         page: 1-indexed page number to search. If not provided, searches all pages.
         prefer: Preferred location - one of 'bottom-right', 'bottom-left',
                'top-right', 'top-left', 'bottom', 'top', 'any'
@@ -264,7 +267,44 @@ def find_whitespace(
     Returns:
         Dict with found whitespace regions and their coordinates (in inches)
     """
-    return whitespace.find_whitespace(path, min_size_inches, page, prefer=prefer)
+    return whitespace.find_whitespace(path, min_width_inches, min_height_inches, page, prefer=prefer)
+
+
+@mcp.tool()
+def find_largest_whitespace(
+    path: str,
+    page: int | None = None,
+    min_width_inches: float = 0.5,
+    min_height_inches: float = 0.5,
+    top_n: int = 3,
+    margin_top: float = 0.5,
+    margin_bottom: float = 0.5,
+    margin_left: float = 0.5,
+    margin_right: float = 0.5
+) -> dict:
+    """Find the largest whitespace regions in a PDF, ranked by area.
+
+    Scans pages to find the biggest clear areas suitable for stamps or signatures.
+    Returns regions ranked from largest to smallest.
+
+    Args:
+        path: Path to the PDF file
+        page: 1-indexed page number to search. If not provided, searches all pages.
+        min_width_inches: Minimum width of regions to consider
+        min_height_inches: Minimum height of regions to consider
+        top_n: Number of largest regions to return per page (default 3)
+        margin_top: Stay this far from top edge (default 0.5")
+        margin_bottom: Stay this far from bottom edge (default 0.5")
+        margin_left: Stay this far from left edge (default 0.5")
+        margin_right: Stay this far from right edge (default 0.5")
+
+    Returns:
+        Dict with largest whitespace regions ranked by area
+    """
+    return whitespace.find_largest_whitespace(
+        path, page, min_width_inches, min_height_inches, top_n,
+        margin_top, margin_bottom, margin_left, margin_right
+    )
 
 
 @mcp.tool()
@@ -324,8 +364,57 @@ def convert_word_to_pdf(docx_path: str, output: str | None = None) -> str:
 
 
 @mcp.tool()
+def convert_image_to_pdf(
+    image_path: str,
+    output: str | None = None,
+    page_size: str = "letter"
+) -> str:
+    """Convert an image file to PDF.
+
+    Supports common image formats: JPEG, PNG, TIFF, BMP, GIF.
+    Multi-page TIFFs are converted to multi-page PDFs.
+
+    Args:
+        image_path: Path to the image file
+        output: Optional output path. If not provided, uses same name with .pdf extension.
+        page_size: Page size - 'letter' (8.5x11") or 'a4'
+
+    Returns:
+        Path to the created PDF file
+    """
+    return conversion.convert_image_to_pdf(image_path, output, page_size)
+
+
+@mcp.tool()
+def convert_email_to_pdf(
+    email_path: str,
+    output: str | None = None,
+    include_headers: bool = True
+) -> str:
+    """Convert an email file (.eml or .msg) to PDF.
+
+    Extracts email content and formats it as a PDF document with headers.
+    Attachments are listed but not embedded (they should be separate exhibits).
+
+    Args:
+        email_path: Path to the email file (.eml or .msg)
+        output: Optional output path. If not provided, uses same name with .pdf extension.
+        include_headers: If True, includes From, To, CC, Date, Subject headers
+
+    Returns:
+        Path to the created PDF file
+    """
+    return conversion.convert_email_to_pdf(email_path, output, include_headers)
+
+
+@mcp.tool()
 def get_conversion_info() -> dict:
-    """Get information about available Word-to-PDF conversion methods.
+    """Get information about available document conversion methods.
+
+    Checks availability of:
+    - Word to PDF (docx2pdf or LibreOffice)
+    - Image to PDF (Pillow + reportlab)
+    - Email to PDF (.eml built-in, .msg requires extract-msg)
 
     Returns:
         Dict with platform info and available conversion methods

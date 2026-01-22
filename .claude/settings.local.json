@@ -1,7 +1,13 @@
 {
   "permissions": {
     "allow": [
-      "WebSearch"
+      "WebSearch",
+      "Bash(python3:*)",
+      "mcp__legal-pdf-tools__split_pdf",
+      "mcp__legal-pdf-tools__add_watermark"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "legal-pdf-tools"
+  ]
 }

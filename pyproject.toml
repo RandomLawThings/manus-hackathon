@@ -9,10 +9,14 @@ dependencies = [
     "pdf2image",
     "Pillow",
     "reportlab",
+    "anthropic",
+    "python-dotenv",
 ]
 
 [project.optional-dependencies]
 win-mac = ["docx2pdf"]
+outlook = ["extract-msg"]
+all = ["docx2pdf", "extract-msg"]
 
 [project.scripts]
 legal-pdf-tools = "legal_pdf_tools.server:main"

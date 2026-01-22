@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "legal-pdf-tools": {
+      "command": "/mnt/e/manus-hackathon/.venv/bin/python",
+      "args": ["-m", "legal_pdf_tools.server"]
+    }
+  }
+}
