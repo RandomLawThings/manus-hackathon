@@ -4,6 +4,8 @@
 
 # pdf docs
 *.pdf
+# But include sample affidavits for the demo
+!pdf-editor-agent-manus/client/public/affidavits/*.pdf
 canxgold/
 bcsc/
 
