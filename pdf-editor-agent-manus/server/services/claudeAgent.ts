@@ -239,13 +239,15 @@ export async function runPdfAgent(
   const systemMessage = `You are a PDF operations assistant. You can help users manipulate PDF documents using the available tools.
 
 Available documents:
-${context.documents.map(doc => `- ${doc.id}: ${doc.name} (${doc.pages || 'unknown'} pages)`).join('\n')}
+${context.documents.map(doc => `- ${doc.id}: ${doc.name} (${doc.type === 'revised' ? 'REVISED' : 'original'}, ${doc.pages || 'unknown'} pages)`).join('\n')}
 
 When the user asks to perform an operation:
 1. Identify which tool to use
 2. Extract the necessary parameters from the user's request
 3. Call the appropriate tool
 4. Explain what you did
+
+IMPORTANT - Cleanup: Before finishing a task, use the delete_documents tool to remove any intermediate revised documents that are no longer needed. Keep only the final output documents the user requested. For example, if you split a PDF and then combined parts of it, delete the split files after combining since only the combined result is needed.
 
 If no documents are uploaded, politely ask the user to upload a PDF first.`;
 
@@ -271,7 +273,7 @@ If no documents are uploaded, politely ask the user to upload a PDF first.`;
 
   let continueLoop = true;
   let finalResponse = '';
-  const maxIterations = 10;
+  const maxIterations = 20;
   let iteration = 0;
 
   while (continueLoop && iteration < maxIterations) {
@@ -325,6 +327,31 @@ If no documents are uploaded, politely ask the user to upload a PDF first.`;
             };
             const toolResult = await toolFunction(toolInput, toolContext);
             operation.result = toolResult;
+
+            // Add newly created documents to context so subsequent tools can use them
+            if (toolResult.id && toolResult.url) {
+              context.documents.push({
+                id: toolResult.id,
+                name: toolResult.filename || `${toolName}_result.pdf`,
+                url: toolResult.url,
+                type: 'revised',
+                pages: 'unknown'
+              });
+            }
+            // Handle multiple files (like split_pdf)
+            if (toolResult.files && Array.isArray(toolResult.files)) {
+              for (const file of toolResult.files) {
+                if (file.id && file.url) {
+                  context.documents.push({
+                    id: file.id,
+                    name: file.filename || `${toolName}_result.pdf`,
+                    url: file.url,
+                    type: 'revised',
+                    pages: file.pages || 'unknown'
+                  });
+                }
+              }
+            }
 
             log({
               type: 'tool_result',

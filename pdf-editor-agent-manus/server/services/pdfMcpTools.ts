@@ -184,9 +184,9 @@ export const pdfMcpTools = {
   split_pdf: async (input: SplitPdfInput, context: { documents: any[]; userId: string }) => {
     const pdfBuffer = await downloadPdfFromS3(input.documentId, context.documents);
     const pdfDoc = await PDFDocument.load(pdfBuffer);
-    
-    const results: Array<{ filename: string; url: string; pages: string }> = [];
-    
+
+    const results: Array<{ id: string; filename: string; url: string; pages: string }> = [];
+
     for (const range of input.pageRanges) {
       const newPdf = await PDFDocument.create();
       const pages = await newPdf.copyPages(pdfDoc, Array.from(
@@ -194,21 +194,25 @@ export const pdfMcpTools = {
         (_, i) => range.start - 1 + i
       ));
       pages.forEach(page => newPdf.addPage(page));
-      
+
       const filename = range.filename || range.outputName || `split_${range.start}-${range.end}`;
       const newPdfBytes = await newPdf.save();
       const result = await uploadResultToS3(Buffer.from(newPdfBytes), filename, context.userId);
-      
+
+      // Generate document ID here so agent can use it immediately
+      const docId = randomBytes(8).toString('hex');
+
       results.push({
+        id: docId,
         filename,
         url: result.url,
         pages: `${range.start}-${range.end}`
       });
     }
-    
+
     return {
       success: true,
-      message: `Split PDF into ${results.length} files`,
+      message: `Split PDF into ${results.length} files. Document IDs: ${results.map(r => r.id).join(', ')}`,
       files: results
     };
   },
@@ -218,21 +222,25 @@ export const pdfMcpTools = {
    */
   combine_pdfs: async (input: CombinePdfsInput, context: { documents: any[]; userId: string }) => {
     const mergedPdf = await PDFDocument.create();
-    
+
     for (const docId of input.documentIds) {
       const pdfBuffer = await downloadPdfFromS3(docId, context.documents);
       const pdf = await PDFDocument.load(pdfBuffer);
       const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
       pages.forEach(page => mergedPdf.addPage(page));
     }
-    
+
     const filename = input.outputFilename || input.outputName || 'combined';
     const mergedBytes = await mergedPdf.save();
     const result = await uploadResultToS3(Buffer.from(mergedBytes), filename, context.userId);
-    
+
+    // Generate document ID here so agent can use it immediately
+    const docId = randomBytes(8).toString('hex');
+
     return {
       success: true,
-      message: `Combined ${input.documentIds.length} PDFs`,
+      message: `Combined ${input.documentIds.length} PDFs. New document ID: ${docId}`,
+      id: docId,
       url: result.url,
       filename
     };
@@ -245,17 +253,20 @@ export const pdfMcpTools = {
     const pdfBuffer = await downloadPdfFromS3(input.documentId, context.documents);
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const newPdf = await PDFDocument.create();
-    
+
     const pages = await newPdf.copyPages(pdfDoc, input.pageOrder.map(n => n - 1));
     pages.forEach(page => newPdf.addPage(page));
-    
+
     const filename = input.outputFilename || input.outputName || 'reordered';
     const newPdfBytes = await newPdf.save();
     const result = await uploadResultToS3(Buffer.from(newPdfBytes), filename, context.userId);
-    
+
+    const docId = randomBytes(8).toString('hex');
+
     return {
       success: true,
-      message: `Reordered ${input.pageOrder.length} pages`,
+      message: `Reordered ${input.pageOrder.length} pages. New document ID: ${docId}`,
+      id: docId,
       url: result.url,
       filename
     };
@@ -282,12 +293,17 @@ export const pdfMcpTools = {
     }
     
     const watermarkedBytes = await pdfDoc.save();
-    const result = await uploadResultToS3(Buffer.from(watermarkedBytes), `${input.documentId}_watermarked`, context.userId);
-    
+    const filename = `${input.documentId}_watermarked`;
+    const result = await uploadResultToS3(Buffer.from(watermarkedBytes), filename, context.userId);
+
+    const docId = randomBytes(8).toString('hex');
+
     return {
       success: true,
-      message: `Added watermark "${input.text}"`,
-      url: result.url
+      message: `Added watermark "${input.text}". New document ID: ${docId}`,
+      id: docId,
+      url: result.url,
+      filename
     };
   },
 
@@ -319,12 +335,17 @@ export const pdfMcpTools = {
     });
     
     const numberedBytes = await pdfDoc.save();
-    const result = await uploadResultToS3(Buffer.from(numberedBytes), `${input.documentId}_numbered`, context.userId);
-    
+    const filename = `${input.documentId}_numbered`;
+    const result = await uploadResultToS3(Buffer.from(numberedBytes), filename, context.userId);
+
+    const docId = randomBytes(8).toString('hex');
+
     return {
       success: true,
-      message: `Added page numbers to ${pages.length} pages`,
-      url: result.url
+      message: `Added page numbers to ${pages.length} pages. New document ID: ${docId}`,
+      id: docId,
+      url: result.url,
+      filename
     };
   },
 
@@ -735,10 +756,13 @@ export const pdfMcpTools = {
     const stampedBytes = await pdfDoc.save();
     const filename = `${input.documentId}_stamped`;
     const result = await uploadResultToS3(Buffer.from(stampedBytes), filename, context.userId);
-    
+
+    const docId = randomBytes(8).toString('hex');
+
     return {
       success: true,
-      message: `Added stamp "${input.text}" to page ${pageNum}`,
+      message: `Added stamp "${input.text}" to page ${pageNum}. New document ID: ${docId}`,
+      id: docId,
       url: result.url,
       filename,
       stampPosition: {

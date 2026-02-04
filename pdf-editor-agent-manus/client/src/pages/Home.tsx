@@ -5,7 +5,7 @@ import { PDFAssistantRuntimeProvider } from "@/components/AssistantRuntimeProvid
 import { useState, useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Key, FilePlus2 } from "lucide-react";
+import { Key, RotateCcw } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 
@@ -49,7 +49,7 @@ export default function Home() {
           <div className="container mx-auto px-4 py-2">
             <div className="flex items-center justify-between gap-4">
               <div className="flex-shrink-0">
-                <h1 className="text-lg font-semibold">PDF Editor Agent</h1>
+                <h1 className="text-lg font-semibold">PDF Editor Agent Demo</h1>
                 <p className="text-xs text-muted-foreground">
                   Powered by Claude Opus 4.5
                 </p>
@@ -73,8 +73,8 @@ export default function Home() {
                 className="h-8 gap-1.5"
                 disabled={clearAllMutation.isPending}
               >
-                <FilePlus2 className="w-3.5 h-3.5" />
-                New
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset
               </Button>
             </div>
           </div>
@@ -107,6 +107,17 @@ export default function Home() {
             </div>
           </div>
         </main>
+
+        {/* Disclaimer Footer */}
+        <footer className="border-t bg-blue-50 dark:bg-blue-950/30">
+          <div className="container mx-auto px-4 py-2">
+            <p className="text-xs text-blue-800 dark:text-blue-200 text-center font-medium">
+              <span className="font-bold">DEMO ONLY</span> — This software is provided "as-is" without warranty of any kind, express or implied.
+              Use at your own risk. <span className="font-semibold">Do not upload sensitive, confidential, or personally identifiable information. </span>
+              No guarantees are made regarding accuracy, reliability, or fitness for any purpose.
+            </p>
+          </div>
+        </footer>
       </div>
     </PDFAssistantRuntimeProvider>
   );
