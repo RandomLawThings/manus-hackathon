@@ -61,6 +61,15 @@ export function serveStatic(app: Express) {
     try {
       const files = fs.readdirSync(distPath);
       console.log(`[Static] Files in distPath: ${files.join(', ')}`);
+
+      // Check affidavits folder
+      const affidavitsPath = path.join(distPath, 'affidavits');
+      if (fs.existsSync(affidavitsPath)) {
+        const affidavitFiles = fs.readdirSync(affidavitsPath);
+        console.log(`[Static] Files in affidavits: ${affidavitFiles.join(', ')}`);
+      } else {
+        console.log(`[Static] affidavits folder does not exist`);
+      }
     } catch (e) {
       console.log(`[Static] Error reading distPath: ${e}`);
     }
