@@ -1,20 +1,55 @@
 /**
  * PDF Agent Router - Uses Claude with tool calling
+ *
+ * Documents and logs are scoped by session ID to prevent cross-user contamination.
  */
 
 import { z } from 'zod';
-import { protectedProcedure, router } from '../_core/trpc';
+import { protectedProcedure, publicProcedure, router } from '../_core/trpc';
 import { runPdfAgent, AgentLog } from '../services/claudeAgent';
 import { storagePut } from '../storage';
 import axios from 'axios';
 import { randomBytes } from 'crypto';
 import { ENV } from '../_core/env';
+import { generateSessionId, buildSessionScopedKey } from '../_core/session';
 
-// In-memory storage for documents and logs (in production, use database)
+// In-memory storage for documents and logs, scoped by session ID
+// Key format: `${sessionId}:${docId}` for documents
 const documents: Map<string, any> = new Map();
 const operationLogs: Map<string, AgentLog[]> = new Map();
 
+// Helper to build session-scoped document key
+function docKey(sessionId: string, docId: string): string {
+  return `${sessionId}:${docId}`;
+}
+
+// Helper to get all documents for a session
+function getSessionDocuments(sessionId: string): any[] {
+  return Array.from(documents.entries())
+    .filter(([key]) => key.startsWith(`${sessionId}:`))
+    .map(([, doc]) => doc);
+}
+
 export const pdfAgentRouter = router({
+  /**
+   * Initialize or validate a session (generates session ID if needed)
+   */
+  initSession: publicProcedure
+    .input(z.object({
+      sessionId: z.string().optional()
+    }).optional())
+    .mutation(async ({ input }) => {
+      // Generate a new session ID if none provided or invalid
+      const sessionId = input?.sessionId && /^[a-f0-9]{32}$/.test(input.sessionId)
+        ? input.sessionId
+        : generateSessionId();
+
+      return {
+        sessionId,
+        message: 'Session initialized'
+      };
+    }),
+
   /**
    * Upload a PDF document
    */
@@ -25,23 +60,28 @@ export const pdfAgentRouter = router({
       type: z.enum(['original', 'revised']).default('original')
     }))
     .mutation(async ({ input, ctx }) => {
+      if (!ctx.sessionId) {
+        throw new Error('Session ID required. Call initSession first.');
+      }
+
       const buffer = Buffer.from(input.fileData, 'base64');
       const docId = randomBytes(8).toString('hex');
-      const fileKey = `${ctx.user.id}-pdfs/${docId}-${input.filename}`;
-      
+      // Use session-scoped storage path
+      const fileKey = buildSessionScopedKey(ctx.sessionId, `${docId}-${input.filename}`);
+
       const { url } = await storagePut(fileKey, buffer, 'application/pdf');
-      
+
       const document = {
         id: docId,
         name: input.filename,
         url,
         type: input.type,
         uploadedAt: new Date(),
-        userId: ctx.user.id
+        sessionId: ctx.sessionId
       };
-      
-      documents.set(docId, document);
-      
+
+      documents.set(docKey(ctx.sessionId, docId), document);
+
       return {
         success: true,
         document
@@ -49,16 +89,19 @@ export const pdfAgentRouter = router({
     }),
 
   /**
-   * List all documents for the current user
+   * List all documents for the current session
    */
   listDocuments: protectedProcedure
     .query(async ({ ctx }) => {
-      const userDocs = Array.from(documents.values())
-        .filter(d => d.userId === ctx.user.id);
-      
+      if (!ctx.sessionId) {
+        return { original: [], revised: [] };
+      }
+
+      const sessionDocs = getSessionDocuments(ctx.sessionId);
+
       return {
-        original: userDocs.filter(d => d.type === 'original'),
-        revised: userDocs.filter(d => d.type === 'revised')
+        original: sessionDocs.filter(d => d.type === 'original'),
+        revised: sessionDocs.filter(d => d.type === 'revised')
       };
     }),
 
@@ -76,20 +119,23 @@ export const pdfAgentRouter = router({
       anthropicApiKey: z.string().optional()
     }))
     .mutation(async ({ input, ctx }) => {
-      const userDocs = Array.from(documents.values())
-        .filter(d => d.userId === ctx.user.id);
-      
-      const sessionId = `${ctx.user.id}-${Date.now()}`;
+      if (!ctx.sessionId) {
+        throw new Error('Session ID required. Call initSession first.');
+      }
+
+      const sessionDocs = getSessionDocuments(ctx.sessionId);
+      const logSessionId = `${ctx.sessionId}-${Date.now()}`;
       const logs: AgentLog[] = [];
-      
+
       // Callback to clear revised documents when the agent calls clear_revised_documents tool
       const clearRevisedCallback = async () => {
-        const revisedDocs = Array.from(documents.entries())
-          .filter(([_, d]) => d.userId === ctx.user.id && d.type === 'revised');
+        const revisedKeys = Array.from(documents.entries())
+          .filter(([key, d]) => key.startsWith(`${ctx.sessionId}:`) && d.type === 'revised')
+          .map(([key]) => key);
 
         let deletedCount = 0;
-        for (const [docId, _] of revisedDocs) {
-          documents.delete(docId);
+        for (const key of revisedKeys) {
+          documents.delete(key);
           deletedCount++;
         }
 
@@ -102,10 +148,11 @@ export const pdfAgentRouter = router({
         let skippedOriginals = 0;
 
         for (const docId of ids) {
-          const doc = documents.get(docId);
-          if (doc && doc.userId === ctx.user.id) {
+          const key = docKey(ctx.sessionId!, docId);
+          const doc = documents.get(key);
+          if (doc) {
             if (doc.type === 'revised') {
-              documents.delete(docId);
+              documents.delete(key);
               deletedCount++;
             } else {
               skippedOriginals++;
@@ -135,8 +182,8 @@ export const pdfAgentRouter = router({
       // If neither, llmConfig stays undefined and will use Manus default
 
       const result = await runPdfAgent(input.message, {
-        documents: userDocs,
-        userId: ctx.user.id.toString(),
+        documents: sessionDocs,
+        userId: ctx.sessionId, // Use session ID as user identifier
         conversationHistory: input.conversationHistory,
         llmConfig,
         onLog: (log) => {
@@ -145,10 +192,10 @@ export const pdfAgentRouter = router({
         clearRevisedCallback,
         deleteDocumentsCallback
       });
-      
-      // Store logs
-      operationLogs.set(sessionId, logs);
-      
+
+      // Store logs (scoped by session)
+      operationLogs.set(logSessionId, logs);
+
       // Add any new revised documents from operations
       // Use IDs from tool results (generated by the tools themselves) so agent can reference them
       for (const op of result.operations) {
@@ -159,34 +206,34 @@ export const pdfAgentRouter = router({
             url: op.result.url,
             type: 'revised' as const,
             uploadedAt: new Date(),
-            userId: ctx.user.id,
+            sessionId: ctx.sessionId,
             operation: op.tool
           };
-          documents.set(op.result.id, document);
+          documents.set(docKey(ctx.sessionId, op.result.id), document);
         }
 
         // Handle multiple files (like split_pdf)
         if (op.result.files && Array.isArray(op.result.files)) {
           for (const file of op.result.files) {
-            const docId = file.id || randomBytes(8).toString('hex');
+            const fileDocId = file.id || randomBytes(8).toString('hex');
             const document = {
-              id: docId,
+              id: fileDocId,
               name: file.filename || `${op.tool}_result.pdf`,
               url: file.url,
               type: 'revised' as const,
               uploadedAt: new Date(),
-              userId: ctx.user.id,
+              sessionId: ctx.sessionId,
               operation: op.tool,
               pages: file.pages
             };
-            documents.set(docId, document);
+            documents.set(docKey(ctx.sessionId, fileDocId), document);
           }
         }
       }
-      
+
       return {
         response: result.response,
-        sessionId,
+        sessionId: logSessionId,
         operations: result.operations.map(op => ({
           tool: op.tool,
           success: op.result.success !== false
@@ -199,21 +246,28 @@ export const pdfAgentRouter = router({
    */
   getLogs: protectedProcedure
     .input(z.object({
-      sessionId: z.string().optional()
+      logSessionId: z.string().optional()
     }))
-    .query(async ({ input }) => {
-      if (input.sessionId) {
-        return operationLogs.get(input.sessionId) || [];
+    .query(async ({ input, ctx }) => {
+      if (!ctx.sessionId) {
+        return [];
       }
-      
-      // Return all logs
-      const allLogs: AgentLog[] = [];
-      Array.from(operationLogs.values()).forEach(logs => {
-        allLogs.push(...logs);
-      });
-      
+
+      if (input.logSessionId) {
+        // Only return logs if they belong to this session
+        if (input.logSessionId.startsWith(ctx.sessionId)) {
+          return operationLogs.get(input.logSessionId) || [];
+        }
+        return [];
+      }
+
+      // Return all logs for this session
+      const sessionLogs: AgentLog[] = Array.from(operationLogs.entries())
+        .filter(([key]) => key.startsWith(ctx.sessionId!))
+        .flatMap(([, logs]) => logs);
+
       // Sort by timestamp descending
-      return allLogs.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+      return sessionLogs.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
     }),
 
   /**
@@ -224,34 +278,44 @@ export const pdfAgentRouter = router({
       documentId: z.string()
     }))
     .mutation(async ({ input, ctx }) => {
-      const doc = documents.get(input.documentId);
-      
-      if (!doc || doc.userId !== ctx.user.id) {
+      if (!ctx.sessionId) {
+        throw new Error('Session ID required');
+      }
+
+      const key = docKey(ctx.sessionId, input.documentId);
+      const doc = documents.get(key);
+
+      if (!doc) {
         throw new Error('Document not found');
       }
-      
-      documents.delete(input.documentId);
-      
+
+      documents.delete(key);
+
       return {
         success: true
       };
     }),
 
   /**
-   * Clear all revised documents for the current user
+   * Clear all revised documents for the current session
    * This is called by the agent when starting fresh work on documents
    */
   clearRevisedDocuments: protectedProcedure
     .mutation(async ({ ctx }) => {
-      const userDocs = Array.from(documents.entries())
-        .filter(([_, d]) => d.userId === ctx.user.id && d.type === 'revised');
-      
+      if (!ctx.sessionId) {
+        return { success: false, deletedCount: 0, message: 'No session' };
+      }
+
+      const revisedKeys = Array.from(documents.entries())
+        .filter(([key, d]) => key.startsWith(`${ctx.sessionId}:`) && d.type === 'revised')
+        .map(([key]) => key);
+
       let deletedCount = 0;
-      for (const [docId, _] of userDocs) {
-        documents.delete(docId);
+      for (const key of revisedKeys) {
+        documents.delete(key);
         deletedCount++;
       }
-      
+
       return {
         success: true,
         deletedCount,
@@ -260,23 +324,31 @@ export const pdfAgentRouter = router({
     }),
 
   /**
-   * Clear all documents and logs for the current user (full reset)
+   * Clear all documents and logs for the current session (full reset)
    */
   clearAll: protectedProcedure
     .mutation(async ({ ctx }) => {
-      // Clear all documents for this user
-      const userDocs = Array.from(documents.entries())
-        .filter(([_, d]) => d.userId === ctx.user.id);
-      
+      if (!ctx.sessionId) {
+        return { success: false, deletedDocuments: 0, message: 'No session' };
+      }
+
+      // Clear all documents for this session
+      const sessionKeys = Array.from(documents.keys())
+        .filter(key => key.startsWith(`${ctx.sessionId}:`));
+
       let deletedDocs = 0;
-      for (const [docId, _] of userDocs) {
-        documents.delete(docId);
+      for (const key of sessionKeys) {
+        documents.delete(key);
         deletedDocs++;
       }
-      
-      // Clear all logs
-      operationLogs.clear();
-      
+
+      // Clear logs for this session only
+      const logKeys = Array.from(operationLogs.keys())
+        .filter(key => key.startsWith(ctx.sessionId!));
+      for (const key of logKeys) {
+        operationLogs.delete(key);
+      }
+
       return {
         success: true,
         deletedDocuments: deletedDocs,

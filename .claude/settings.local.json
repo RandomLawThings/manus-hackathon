@@ -4,7 +4,8 @@
       "WebSearch",
       "Bash(python3:*)",
       "mcp__legal-pdf-tools__split_pdf",
-      "mcp__legal-pdf-tools__add_watermark"
+      "mcp__legal-pdf-tools__add_watermark",
+      "Bash(pnpm build:*)"
     ]
   },
   "enabledMcpjsonServers": [

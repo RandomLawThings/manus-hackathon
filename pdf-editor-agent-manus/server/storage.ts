@@ -5,7 +5,10 @@ import { ENV } from './_core/env';
 import { promises as fs } from 'fs';
 import path from 'path';
 
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads');
+// Use /tmp on Vercel (ephemeral storage), local ./uploads otherwise
+const UPLOADS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'uploads')
+  : path.join(process.cwd(), 'uploads');
 
 // Ensure uploads directory exists
 async function ensureUploadsDir(): Promise<void> {

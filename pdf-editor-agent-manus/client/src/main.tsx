@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { getSessionHeaders } from "@/lib/session";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink, TRPCClientError } from "@trpc/client";
@@ -43,9 +44,17 @@ const trpcClient = trpc.createClient({
       url: "/api/trpc",
       transformer: superjson,
       fetch(input, init) {
+        // Include session ID header for cross-user isolation
+        const sessionHeaders = getSessionHeaders();
+        const existingHeaders = init?.headers ?? {};
+
         return globalThis.fetch(input, {
           ...(init ?? {}),
           credentials: "include",
+          headers: {
+            ...existingHeaders,
+            ...sessionHeaders,
+          },
         });
       },
     }),

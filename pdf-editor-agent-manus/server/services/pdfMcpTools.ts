@@ -8,10 +8,11 @@ import { fromPath } from 'pdf2pic';
 import sharp from 'sharp';
 import { PDFParse } from 'pdf-parse';
 import axios from 'axios';
-import { storagePut, storageGet } from '../storage';
+import { storagePut, storageGet, UPLOADS_DIR } from '../storage';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { randomBytes } from 'crypto';
+import { buildSessionScopedKey } from '../_core/session';
 
 // Types for tool inputs
 export interface SplitPdfInput {
@@ -111,9 +112,11 @@ async function downloadPdfFromS3(documentId: string, documents: any[]): Promise<
     throw new Error(`Document ${documentId} has no URL`);
   }
 
-  // If URL is a local path (starts with /uploads/), read directly from filesystem
+  // If URL is a local path (starts with /uploads/), read from UPLOADS_DIR
   if (doc.url.startsWith('/uploads/')) {
-    const localPath = path.join(process.cwd(), doc.url);
+    // Extract the path after /uploads/
+    const relativePath = doc.url.replace('/uploads/', '');
+    const localPath = path.join(UPLOADS_DIR, relativePath);
     return await fs.readFile(localPath);
   }
 
@@ -122,9 +125,11 @@ async function downloadPdfFromS3(documentId: string, documents: any[]): Promise<
   return Buffer.from(response.data);
 }
 
-// Helper to upload result to S3
-async function uploadResultToS3(buffer: Buffer, filename: string, userId: string): Promise<{ key: string; url: string }> {
-  const fileKey = `${userId}-pdfs/${filename}-${randomBytes(4).toString('hex')}.pdf`;
+// Helper to upload result to storage (session-scoped)
+// The userId parameter is actually the sessionId for session isolation
+async function uploadResultToS3(buffer: Buffer, filename: string, sessionId: string): Promise<{ key: string; url: string }> {
+  // Use session-scoped storage path
+  const fileKey = buildSessionScopedKey(sessionId, `${filename}-${randomBytes(4).toString('hex')}.pdf`);
   return await storagePut(fileKey, buffer, 'application/pdf');
 }
 
