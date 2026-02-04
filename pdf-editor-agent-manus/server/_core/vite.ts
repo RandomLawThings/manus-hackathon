@@ -52,6 +52,20 @@ export function serveStatic(app: Express) {
     process.env.NODE_ENV === "development"
       ? path.resolve(import.meta.dirname, "../..", "dist", "public")
       : path.resolve(import.meta.dirname, "public");
+
+  console.log(`[Static] import.meta.dirname: ${import.meta.dirname}`);
+  console.log(`[Static] distPath: ${distPath}`);
+  console.log(`[Static] distPath exists: ${fs.existsSync(distPath)}`);
+
+  if (fs.existsSync(distPath)) {
+    try {
+      const files = fs.readdirSync(distPath);
+      console.log(`[Static] Files in distPath: ${files.join(', ')}`);
+    } catch (e) {
+      console.log(`[Static] Error reading distPath: ${e}`);
+    }
+  }
+
   if (!fs.existsSync(distPath)) {
     console.error(
       `Could not find the build directory: ${distPath}, make sure to build the client first`
