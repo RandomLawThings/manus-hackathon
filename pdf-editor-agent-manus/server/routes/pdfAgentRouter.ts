@@ -90,8 +90,10 @@ export const pdfAgentRouter = router({
 
   /**
    * List all documents for the current session
+   * Uses publicProcedure to avoid 500 errors when session header doesn't arrive
+   * Returns empty arrays when no session exists (graceful degradation)
    */
-  listDocuments: protectedProcedure
+  listDocuments: publicProcedure
     .query(async ({ ctx }) => {
       if (!ctx.sessionId) {
         return { original: [], revised: [] };
@@ -243,8 +245,10 @@ export const pdfAgentRouter = router({
 
   /**
    * Get operation logs for a session
+   * Uses publicProcedure to avoid 500 errors when session header doesn't arrive
+   * Returns empty array when no session exists (graceful degradation)
    */
-  getLogs: protectedProcedure
+  getLogs: publicProcedure
     .input(z.object({
       logSessionId: z.string().optional()
     }))

@@ -359,9 +359,9 @@ export const pdfMcpTools = {
    */
   extract_text: async (input: ExtractTextInput, context: { documents: any[] }) => {
     const pdfBuffer = await downloadPdfFromS3(input.documentId, context.documents);
-    
+
     try {
-      // Use PDFParse with the buffer as LoadParameters
+      // Use PDFParse with the buffer as LoadParameters (dynamic import for Vercel compatibility)
       const parser = new PDFParse({ data: pdfBuffer });
       const textResult = await parser.getText();
       const infoResult = await parser.getInfo();
@@ -404,14 +404,14 @@ export const pdfMcpTools = {
         savePath: tempDir,
         format: 'png'
       });
-      
+
       await fs.writeFile(tempDir + '/temp.pdf', pdfBuffer);
-      
+
       for (let i = 1; i <= pdfDoc.getPageCount(); i++) {
         await converter(i);
         const imagePath = path.join(tempDir, `page.${i}.png`);
-        
-        const image = await sharp(imagePath);
+
+        const image = sharp(imagePath);
         const metadata = await image.metadata();
         
         if (!metadata.width || !metadata.height) continue;
@@ -471,17 +471,17 @@ export const pdfMcpTools = {
     
     try {
       await fs.writeFile(tempDir + '/temp.pdf', pdfBuffer);
-      
+
       const converter = fromPath(tempDir + '/temp.pdf', {
         density: dpi,
         saveFilename: 'page',
         savePath: tempDir,
         format: 'png'
       });
-      
+
       await converter(pageToCheck);
       const imagePath = path.join(tempDir, `page.${pageToCheck}.png`);
-      
+
       const image = sharp(imagePath);
       const metadata = await image.metadata();
       
